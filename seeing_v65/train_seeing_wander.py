@@ -115,7 +115,8 @@ def apartment_geoms():
 
 
 def add_geoms(spec, G):
-    wb_ = spec.worldbody
+    # one static body for all furniture: mjlab 1.3.0's contact sensor takes a single secondary name
+    wb_ = spec.worldbody.add_body(name="furniture")
     types = {"box": mujoco.mjtGeom.mjGEOM_BOX, "cylinder": mujoco.mjtGeom.mjGEOM_CYLINDER, "capsule": mujoco.mjtGeom.mjGEOM_CAPSULE,
              "sphere": mujoco.mjtGeom.mjGEOM_SPHERE, "ellipsoid": mujoco.mjtGeom.mjGEOM_ELLIPSOID}
     for g in G:
@@ -264,7 +265,7 @@ def make_wander(play: bool, room: str = "field", seed: int = 1):
     if G:
         sensors.append(ContactSensorCfg(name="furn_touch",
                                         primary=ContactMatch(mode="subtree", pattern="trunk_base", entity="robot"),
-                                        secondary=ContactMatch(mode="geom", pattern=tuple(g["name"] for g in G)),
+                                        secondary=ContactMatch(mode="body", pattern="furniture"),
                                         fields=("found",), reduce="none", num_slots=1))
     cfg.scene.sensors = tuple(cfg.scene.sensors) + tuple(sensors)
     cfg.observations["actor"].terms["tof"] = ObservationTermCfg(func=tof_obs)

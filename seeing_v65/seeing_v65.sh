@@ -16,8 +16,7 @@ TASK=Mjlab-Wander-MicroDuck
 export WALK_ROUGH=0 WALK_BACK_FRAC=0.25 WALK_SLOW_FRAC=0.1 WALK_TURN_FRAC=0.2 WALK_TRACK_STD2=0.03 WALK_SLOWBACK_W=1.5
 export WALK_KL=0.005 WALK_SAVE=100 WALK_TURN_PROG_W=1.0 WALK_FWD_PROG_W=1.0
 # EXPORT <checkpoint.pt> <out.onnx>: 77-input ONNX of the seeing task (normalizer baked in).
-# (RC: adapt to custom_tasks/export_custom.py; it must register train_seeing_wander first. Verified in the smoke step.)
-EXPORT(){ .venv/bin/python "$PROJ/custom_tasks/export_custom.py" "$TW" $TASK "$1" "$2"; }
+EXPORT(){ .venv/bin/python -c "import sys; sys.path.insert(0, '$PROJ/custom_tasks'); import train_seeing_wander; from mjlab_microduck.export import main; sys.argv = ['export', '$TASK', '--checkpoint-file', '$1', '--onnx-file', '$2']; main()"; }
 ROOM(){ .venv/bin/python "$TW" --eval "$@" 2>&1 | grep -E "^WANDER|^video|Error|error" | tail -3; }
 log "=== v65: seeing walker (distance sensor in the walking brain) ==="
 
