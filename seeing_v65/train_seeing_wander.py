@@ -10,8 +10,8 @@ Task Mjlab-Wander-MicroDuck = Mjlab-VelocityBack-MicroDuck (train_walk_back.py, 
     min over the top 4 rows and the bottom 4 rows for each of the 8 columns (left -> right), metres, capped at 2.0
     ("nothing there" = 2.0). Updated at 15 Hz like the real sensor, with noise and 2% dropped zones.
     -> the exported ONNX takes [1, 77]: 0..60 exactly as today, 61..76 the sensor. NOT loadable by the stock daemon.
-  * rewards: furn_touch (any part of the duck touching furniture, WANDER_TOUCH_W, default -5 per s),
-    furn_near (closer than 25 cm ahead, WANDER_NEAR_W, default -1), and when the way ahead is blocked
+  * rewards: furn_touch (any part of the duck touching furniture, WANDER_TOUCH_W, default -20 per s),
+    furn_near (closer than 25 cm ahead, WANDER_NEAR_W, default -3), and when the way ahead is blocked
     (< 60 cm) the speed/turn tracking rewards are faded out and replaced by "keep moving" (any direction),
     so obeying "walk forward" never means walking into a chair.
 Keep WALK_ROUGH=0 (flat floor: every duck shares one room at the origin, env_spacing 0).
@@ -276,8 +276,8 @@ def make_wander(play: bool, room: str = "field", seed: int = 1):
     cfg.observations["actor"].terms["tof"] = ObservationTermCfg(func=tof_obs)
     cfg.observations["critic"].terms["tof"] = ObservationTermCfg(func=tof_obs_critic)
     if G:
-        cfg.rewards["furn_touch"] = RewardTermCfg(func=furn_touch, weight=float(os.getenv("WANDER_TOUCH_W", "-5.0")))
-    cfg.rewards["furn_near"] = RewardTermCfg(func=furn_near, weight=float(os.getenv("WANDER_NEAR_W", "-1.0")))
+        cfg.rewards["furn_touch"] = RewardTermCfg(func=furn_touch, weight=float(os.getenv("WANDER_TOUCH_W", "-20.0")))
+    cfg.rewards["furn_near"] = RewardTermCfg(func=furn_near, weight=float(os.getenv("WANDER_NEAR_W", "-3.0")))
     for k in ("track_linear_velocity", "track_angular_velocity"):
         f = cfg.rewards[k].func
         if isinstance(f, type):
