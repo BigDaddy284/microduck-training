@@ -68,7 +68,7 @@ def build_field(seed: int):
             def rot(dx, dy): return cx + c * dx - s * dy, cy + s * dx + c * dy
             k += 1; p = f"o{k}_"
             if kind == "chair":
-                h, sh, lr = rng.uniform(.17, .23), rng.uniform(.40, .48), rng.uniform(.01, .02)
+                h, sh, lr = rng.uniform(.17, .23), rng.uniform(.40, .48), rng.uniform(.0125, .02)   # legs >= 2.5 cm (v65b)
                 for m, (sx, sy) in enumerate([(-1, -1), (-1, 1), (1, -1), (1, 1)]):
                     x, y = rot(sx * (h - lr), sy * (h - lr)); box(p + f"leg{m}", x, y, sh / 2, lr, lr, sh / 2, yaw)
                 box(p + "seat", cx, cy, sh + .015, h, h, .015, yaw)
@@ -79,7 +79,7 @@ def build_field(seed: int):
                     x, y = rot(sx * (hw - .03), sy * (hd - .03)); box(p + f"leg{m}", x, y, th / 2, .02, .02, th / 2, yaw)
                 box(p + "top", cx, cy, th - .015, hw, hd, .015, yaw)
             elif kind == "stool":
-                sh = rng.uniform(.35, .6); cyl(p + "pole", cx, cy, sh / 2, rng.uniform(.015, .03), sh / 2); cyl(p + "seat", cx, cy, sh + .02, .16, .02)
+                sh = rng.uniform(.35, .6); cyl(p + "pole", cx, cy, sh / 2, rng.uniform(.02, .03), sh / 2); cyl(p + "seat", cx, cy, sh + .02, .16, .02)
             elif kind == "box":
                 hx, hy, hz = rng.uniform(.1, .3), rng.uniform(.1, .3), rng.uniform(.1, .3); box(p + "box", cx, cy, hz, hx, hy, hz, yaw)
             elif kind == "bin":
@@ -124,6 +124,8 @@ def add_geoms(spec, G):
         geom.name = g["name"]; geom.type = types[g["type"]]; geom.size = list(g["size"]); geom.pos = list(g["pos"])
         geom.quat = [math.cos(g["yaw"] / 2), 0.0, 0.0, math.sin(g["yaw"] / 2)]
         geom.contype = 3; geom.conaffinity = 3; geom.group = FURN_GROUP
+        # v65b: softer contacts, same as Pollen's _soften_terrain_contacts (v65 crashed on NaN after 80 rounds)
+        geom.solref = [0.04, 1.0]; geom.solimp = [0.85, 0.95, 0.001, 0.5, 2.0]
         geom.rgba = [.8, .8, .75, 1] if "wall" in g["name"] else [.55, .4, .25, 1]
 
 
@@ -172,7 +174,7 @@ def _st(env):
 
 
 def _true_dist(env):
-    d = env.scene["tof"].data.distances
+    d = torch.nan_to_num(env.scene["tof"].data.distances, nan=MAXD, posinf=MAXD, neginf=MAXD)
     return torch.where(d < 0, torch.full_like(d, MAXD), d).clamp(max=MAXD).view(env.num_envs, TOF_ROWS, TOF_COLS)
 
 
@@ -185,14 +187,14 @@ def tof_obs(env):
     if st["cache"] is None or st["cache"].shape != feats.shape:
         st["cache"] = feats.clone()
     upd = ((st["phase"] + st["k"]) % 3 == 0)[:, None]                         # 50 Hz loop, ~15 Hz sensor
-    st["cache"] = torch.where(upd, feats, st["cache"])
+    st["cache"] = torch.nan_to_num(torch.where(upd, feats, st["cache"]), nan=MAXD)
     return st["cache"]
 
 
 def tof_obs_critic(env):
     """Critic: same 16 features, exact and every step (no noise, no 15 Hz hold)."""
     d = _true_dist(env).clamp(0.05, MAXD)
-    return torch.cat([d[:, :4].amin(1), d[:, 4:].amin(1)], dim=1)
+    return torch.nan_to_num(torch.cat([d[:, :4].amin(1), d[:, 4:].amin(1)], dim=1), nan=MAXD)
 
 
 def front_dist(env):
@@ -215,7 +217,7 @@ def _clear(env):
 
 def _gated(base_func):
     def f(env, **kw):
-        return base_func(env, **kw) * _clear(env)
+        return torch.nan_to_num(base_func(env, **kw) * _clear(env), nan=0.0, posinf=0.0, neginf=0.0)
     return f
 
 
@@ -225,7 +227,7 @@ def keep_moving(env):
     v = env.scene["robot"].data.root_link_lin_vel_b[:, :2].norm(dim=1)
     ask = cmd[:, :2].norm(dim=1)
     frac = (v / ask.clamp(min=0.1)).clamp(0.0, 1.0)
-    return (ask > 0.05).float() * frac * (1.0 - _clear(env))
+    return torch.nan_to_num((ask > 0.05).float() * frac * (1.0 - _clear(env)), nan=0.0, posinf=0.0, neginf=0.0)
 
 
 # ------------------------------------------------------------------ reset onto free floor
