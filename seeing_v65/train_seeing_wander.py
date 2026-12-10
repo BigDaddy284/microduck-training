@@ -243,12 +243,15 @@ def reset_on_free_floor(env, env_ids, field_bank=None, open_bank=None, open_frac
     xy = torch.where(use_open[:, None], ob[torch.randint(0, len(ob), (n,), device=env.device)],
                      fb[torch.randint(0, len(fb), (n,), device=env.device)])
     asset = env.scene["robot"]
-    pose = asset.data.root_link_pose_w[env_ids].clone()
+    # v65c: start from the DEFAULT standing pose (re-using the current pose respawned fallen ducks lying down)
+    pose = asset.data.default_root_state[env_ids, 0:7].clone()
+    pose[:, 2] += env.scene.env_origins[env_ids, 2]
     pose[:, 0:2] = xy
     yaw = torch.rand(n, device=env.device) * 2 * math.pi - math.pi
     z = torch.zeros_like(yaw)
     pose[:, 3:7] = quat_mul(quat_from_euler_xyz(z, z, yaw), pose[:, 3:7])
     asset.write_root_link_pose_to_sim(pose, env_ids=env_ids)
+    asset.write_root_link_velocity_to_sim(torch.zeros(n, 6, device=env.device), env_ids=env_ids)
 
 
 # ------------------------------------------------------------------ the task
