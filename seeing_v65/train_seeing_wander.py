@@ -11,7 +11,7 @@ Task Mjlab-Wander-MicroDuck = Mjlab-VelocityBack-MicroDuck (train_walk_back.py, 
     ("nothing there" = 2.0). Updated at 15 Hz like the real sensor, with noise and 2% dropped zones.
     -> the exported ONNX takes [1, 77]: 0..60 exactly as today, 61..76 the sensor. NOT loadable by the stock daemon.
   * rewards: furn_touch (any part of the duck touching furniture, WANDER_TOUCH_W, default -20 per s),
-    furn_near (closer than 25 cm ahead, WANDER_NEAR_W, default -3), and when the way ahead is blocked
+    furn_near (closer than WANDER_NEAR_D, default 40 cm, ahead; v66 turn_away pays turning to the open side, WANDER_NEAR_W, default -3), and when the way ahead is blocked
     (< 60 cm) the speed/turn tracking rewards are faded out and replaced by "keep moving" (any direction),
     so obeying "walk forward" never means walking into a chair.
 Keep WALK_ROUGH=0 (flat floor: every duck shares one room at the origin, env_spacing 0).
@@ -209,8 +209,24 @@ def furn_touch(env):
     return (f.view(env.num_envs, -1).sum(1) > 0).float()
 
 
+NEAR_D = float(os.getenv("WANDER_NEAR_D", "0.40"))   # v66: penalty starts 40 cm out (was 25 cm)
+TURN_D = float(os.getenv("WANDER_TURN_D", "0.60"))   # v66: turn-away pay starts 60 cm out
+
+
 def furn_near(env):
-    return ((0.25 - front_dist(env)) / 0.25).clamp(0.0, 1.0)
+    return ((NEAR_D - front_dist(env)) / NEAR_D).clamp(0.0, 1.0)
+
+
+def turn_away(env):
+    """v66: when something is ahead (< TURN_D), pay for turning toward the more open side.
+    Columns 0-3 look left (+y), 4-7 look right. Pays yaw rate (rad/s, capped at 1.5) in the open direction,
+    scaled by how close the obstacle is; zero when the way is clear."""
+    d = _true_dist(env)
+    left, right = d[:, :, :4].amin(dim=(1, 2)), d[:, :, 4:].amin(dim=(1, 2))
+    away = torch.where(left < right, -1.0, 1.0)            # obstacle on the left -> turn right (negative yaw)
+    yaw = env.scene["robot"].data.root_link_ang_vel_b[:, 2]
+    close = ((TURN_D - front_dist(env)) / (TURN_D - 0.10)).clamp(0.0, 1.0)
+    return torch.nan_to_num((away * yaw).clamp(0.0, 1.5) * close, nan=0.0, posinf=0.0, neginf=0.0)
 
 
 def _clear(env):
@@ -287,6 +303,7 @@ def make_wander(play: bool, room: str = "field", seed: int = 1):
         else:
             cfg.rewards[k].func = _gated(f)
     cfg.rewards["keep_moving"] = RewardTermCfg(func=keep_moving, weight=float(os.getenv("WANDER_MOVE_W", "1.5")))
+    cfg.rewards["turn_away"] = RewardTermCfg(func=turn_away, weight=float(os.getenv("WANDER_TURN_W", "1.0")))
     # Spawn banks: field (room) floor + open floor far away. Stored on the env at startup.
     if room == "field":
         lo, hi = (-FIELD_HALF + .35,) * 2, (FIELD_HALF - .35,) * 2
