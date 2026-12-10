@@ -41,6 +41,7 @@ from mjlab_microduck.tasks import MicroduckOnPolicyRunner  # noqa: E402
 FURN_GROUP = 5
 MAXD = 2.0
 TOF_ROWS = TOF_COLS = 8
+TOF_SUB = int(os.getenv("WANDER_TOF_SUB", "4"))   # v65d: SUB x SUB rays per zone, nearest kept (like the real zone; one ray per zone missed thin chair legs)
 N_TOF_FEATS = 2 * TOF_COLS
 FIELD_HALF = 4.0
 OPEN_CENTRE = (30.0, 0.0)
@@ -153,8 +154,8 @@ class TofPatternCfg:
     """8x8 fan of rays in the 'tof' site frame (+x = looking direction, +y = left, +z = up; checked: at the STAND
     keyframe the site axes equal the world axes with the duck facing +x; same convention as Pollen's sim/tof.py), row 0 = top,
     column 0 = left, ray index = row * 8 + col."""
-    def __init__(self, rows=TOF_ROWS, cols=TOF_COLS, fov_deg=45.0):
-        self.rows, self.cols, self.fov = rows, cols, math.radians(fov_deg)
+    def __init__(self, rows=TOF_ROWS, cols=TOF_COLS, fov_deg=45.0, sub=TOF_SUB):
+        self.rows, self.cols, self.fov = rows * sub, cols * sub, math.radians(fov_deg)
 
     def generate_rays(self, mj_model, device):
         dirs = []
@@ -175,7 +176,8 @@ def _st(env):
 
 def _true_dist(env):
     d = torch.nan_to_num(env.scene["tof"].data.distances, nan=MAXD, posinf=MAXD, neginf=MAXD)
-    return torch.where(d < 0, torch.full_like(d, MAXD), d).clamp(max=MAXD).view(env.num_envs, TOF_ROWS, TOF_COLS)
+    d = torch.where(d < 0, torch.full_like(d, MAXD), d).clamp(max=MAXD)
+    return d.view(env.num_envs, TOF_ROWS, TOF_SUB, TOF_COLS, TOF_SUB).amin(dim=(2, 4))
 
 
 def tof_obs(env):
